@@ -8,7 +8,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.annotation.RequiresExtension
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -387,13 +391,6 @@ private fun AdvancedOptions(
         targetValue = if (expanded) -0f else 180f, label = ""
     )
     Column(
-        modifier = Modifier
-            .animateContentSize (
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium
-                )
-            ),
         verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.small_padding))
     ) {
         Row(
@@ -421,7 +418,23 @@ private fun AdvancedOptions(
             }
         }
 
-        if(expanded) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                ),
+                expandFrom = Alignment.Top
+            ) + fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMedium)),
+            exit = shrinkVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                ),
+                shrinkTowards = Alignment.Top
+            ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium))
+        ) {
             OutlinedTextField(
                 value = text,
                 onValueChange = onTextChange ,
