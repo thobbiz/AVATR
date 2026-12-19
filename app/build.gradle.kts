@@ -4,7 +4,8 @@ plugins {
     alias(libs.plugins.android.application)
     id("org.jetbrains.kotlin.plugin.serialization") version "2.2.20"
     alias(libs.plugins.jetbrains.kotlin.android)
-    id("com.google.devtools.ksp") version "1.9.20-1.0.14"
+    alias(libs.plugins.kotlin.compose)
+    id("com.google.devtools.ksp") version "2.3.6"
     alias(libs.plugins.google.gms.google.services)
 }
 
@@ -25,10 +26,19 @@ android {
         }
 
         val properties = Properties()
-        properties.load(project.rootProject.file("local.properties").inputStream())
+        val localPropsFile = project.rootProject.file("local.properties")
+        if (localPropsFile.exists()) {
+            localPropsFile.inputStream().use { properties.load(it) }
+        }
 
-        buildConfigField ("String", "SD_KEY", properties.getProperty("SD_KEY"))
-        buildConfigField ("String", "HF_TOKEN", properties.getProperty("HF_TOKEN"))
+        // Accepts values with or without surrounding quotes; missing keys become "".
+        fun secret(name: String): String {
+            val raw = properties.getProperty(name) ?: System.getenv(name) ?: ""
+            return if (raw.startsWith("\"") && raw.endsWith("\"")) raw else "\"$raw\""
+        }
+
+        buildConfigField("String", "SD_KEY", secret("SD_KEY"))
+        buildConfigField("String", "HF_TOKEN", secret("HF_TOKEN"))
     }
 
     buildFeatures{
@@ -49,12 +59,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.1"
     }
     packaging {
         resources {
@@ -120,4 +124,9 @@ dependencies {
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
     testImplementation(kotlin("test"))
+}
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }

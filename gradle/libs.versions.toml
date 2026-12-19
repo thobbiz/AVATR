@@ -1,5 +1,5 @@
 [versions]
-agp = "8.13.0"
+agp = "9.5.3"
 androidxJunit = "1.3.0"
 coilCompose = "2.1.0"
 composeBomVersion = "2024.10.01"
@@ -12,7 +12,7 @@ firebaseBom = "33.7.0"
 gson = "2.10.1"
 hiltCompiler = "2.48"
 hiltAndroid = "2.48"
-kotlin = "1.9.0"
+kotlin = "2.2.20"
 coreKtx = "1.15.0"
 junit = "4.13.2"
 junitVersion = "1.2.1"
@@ -40,8 +40,8 @@ retrofit = "2.9.0"
 retrofit2KotlinxSerializationConverter = "1.0.0"
 retrofit2KotlinxSerializationConverterVersion = "0.8.0"
 firebaseCrashlyticsBuildtools = "3.0.2"
-roomKtx = "2.6.1"
-roomRuntime = "2.6.1"
+roomKtx = "2.7.2"
+roomRuntime = "2.7.2"
 googleGmsGoogleServices = "4.4.2"
 runtimeLivedata = "1.7.6"
 animation = "1.9.0"
@@ -103,5 +103,6 @@ androidx-animation = { group = "androidx.compose.animation", name = "animation",
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 jetbrains-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 google-gms-google-services = { id = "com.google.gms.google-services", version.ref = "googleGmsGoogleServices" }
 
