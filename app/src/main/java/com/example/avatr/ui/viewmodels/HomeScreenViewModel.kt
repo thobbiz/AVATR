@@ -104,14 +104,13 @@ class HomeScreenViewModel(
         viewModelScope.launch{
             startLoading()
             try {
-                val response = withContext(Dispatchers.IO) {
-                    modelsRepository.GenerateImageFromText(
-                        url = getAIModelUrl(),
+                val bytes = withContext(Dispatchers.IO) {
+                    modelsRepository.generateImageFromText(
+                        model = getAIModel(),
                         prompt = prompt,
                         negativePrompt = negativePrompt
                     )
                 }
-                val bytes = withContext(Dispatchers.IO) { response.bytes() }
                 if (bytes.isEmpty()) {
                     showError("The server returned an empty image. Please try again.")
                 } else {
@@ -296,10 +295,6 @@ class HomeScreenViewModel(
             1 -> AIModel.BLACK_FOREST_FLUX
             else -> AIModel.STABLE_DIFFUSION
         }
-    }
-
-    private fun getAIModelUrl() :String {
-        return getAIModel().postUrl
     }
 
     private fun getAIModelName() :String {

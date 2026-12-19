@@ -15,7 +15,7 @@ interface AppContainer {
 
 class DefaultAppContainer(private val context: Context): AppContainer {
 
-    private val baseUrl = "https://api-inference.huggingface.co/"
+    private val baseUrl = "https://router.huggingface.co/"
 
     private val loggingInterceptor = HttpLoggingInterceptor().apply {
         level = HttpLoggingInterceptor.Level.BODY
