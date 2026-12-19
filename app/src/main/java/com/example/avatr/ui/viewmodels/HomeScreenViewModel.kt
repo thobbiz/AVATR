@@ -25,7 +25,10 @@ import com.example.avatr.data.SavedPhoto
 import com.example.avatr.data.SavedPhotosRepository
 import com.example.avatr.data.UserPreferencesRepository
 import com.example.avatr.ui.AvatrApplication
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -41,9 +44,16 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
+import org.json.JSONObject
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private const val ERROR_DISPLAY_MILLIS = 5_000L
+private const val MAX_DETAIL_LENGTH = 150
 
 sealed interface HomeScreenUiState {
     data class Success(val image: ByteArray) : HomeScreenUiState
@@ -92,8 +102,8 @@ class HomeScreenViewModel(
     @RequiresExtension(extension = Build.VERSION_CODES.S, version = 7)
     fun generateImageFromText(prompt: String, negativePrompt : String? = null) {
         viewModelScope.launch{
-            homeScreenUiState = HomeScreenUiState.Loading
-            homeScreenUiState = try {
+            startLoading()
+            try {
                 val response = withContext(Dispatchers.IO) {
                     modelsRepository.GenerateImageFromText(
                         url = getAIModelUrl(),
@@ -101,51 +111,119 @@ class HomeScreenViewModel(
                         negativePrompt = negativePrompt
                     )
                 }
-                val bytes = response.bytes()
-                latestPrompt = prompt
-                latestGeneratedImage = bytes
-                bytes.let { HomeScreenUiState.Success(it) }
-            }catch (e: IOException) {
-                Log.d("error:",  e.toString())
-                HomeScreenUiState.Error("Incorrect Parameters bro ")
-            } catch (e: retrofit2.HttpException) {
-                if(e.code() == 402) {
-                    Log.d("error:",  e.toString())
-                    HomeScreenUiState.Error("Payment required.\nPlease update your subscription.")
+                val bytes = withContext(Dispatchers.IO) { response.bytes() }
+                if (bytes.isEmpty()) {
+                    showError("The server returned an empty image. Please try again.")
+                } else {
+                    latestPrompt = prompt
+                    latestGeneratedImage = bytes
+                    homeScreenUiState = HomeScreenUiState.Success(bytes)
                 }
-                else {
-                    Log.d("error:",  e.toString())
-                    HomeScreenUiState.Error("Network Issues, try again")
-                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.d("error:", e.toString())
+                showError(describeError(e))
             }
         }
     }
 
     fun generateImageFromImage(prompt: String, negativePrompt: String? = null, imagePart: MultipartBody.Part){
         viewModelScope.launch {
-            homeScreenUiState = HomeScreenUiState.Loading
-            homeScreenUiState = try {
+            startLoading()
+            try {
                 val response = withContext(Dispatchers.IO) {
                     modelsRepository.sdGenerateImageFromImage(
                         prompt = prompt, negativePrompt = negativePrompt, image = imagePart
                     )
                 }
-                val bytes = response.body()?.bytes()
-                latestPrompt = prompt
-                latestGeneratedImage = bytes
-                bytes?.let { HomeScreenUiState.Success(it) } ?: HomeScreenUiState.Error("An error occurred")
-            } catch (e: retrofit2.HttpException) {
-                HomeScreenUiState.Error(
-                    when (e.code()) {
-                        400 -> "Invalid Parameters."
-                        402 -> "Payment required.\n Please update your subscription."
-                        403 -> "Your Content was flagged"
-                        413 -> "Your request was too large"
-                        else -> "Invalid"
-                    }
-                )
+                if (!response.isSuccessful) {
+                    val body = withContext(Dispatchers.IO) { response.errorBody()?.string() }
+                    Log.d("error:", "HTTP ${response.code()}: $body")
+                    showError(describeHttpError(response.code(), body))
+                    return@launch
+                }
+                val bytes = withContext(Dispatchers.IO) { response.body()?.bytes() }
+                if (bytes == null || bytes.isEmpty()) {
+                    showError("The server returned an empty image. Please try again.")
+                } else {
+                    latestPrompt = prompt
+                    latestGeneratedImage = bytes
+                    homeScreenUiState = HomeScreenUiState.Success(bytes)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.d("error:", e.toString())
+                showError(describeError(e))
             }
         }
+    }
+
+    private var errorResetJob: Job? = null
+
+    private fun startLoading() {
+        errorResetJob?.cancel()
+        homeScreenUiState = HomeScreenUiState.Loading
+    }
+
+    /** Shows [message] briefly, then returns to the empty "not generated yet" state. */
+    private fun showError(message: String) {
+        errorResetJob?.cancel()
+        val error = HomeScreenUiState.Error(message)
+        homeScreenUiState = error
+        errorResetJob = viewModelScope.launch {
+            delay(ERROR_DISPLAY_MILLIS)
+            if (homeScreenUiState === error) {
+                homeScreenUiState = HomeScreenUiState.NoRequest
+            }
+        }
+    }
+
+    private suspend fun describeError(e: Throwable): String = when (e) {
+        is retrofit2.HttpException -> {
+            val body = withContext(Dispatchers.IO) {
+                runCatching { e.response()?.errorBody()?.string() }.getOrNull()
+            }
+            describeHttpError(e.code(), body)
+        }
+        is UnknownHostException -> "No internet connection.\nCheck your network and try again."
+        is SocketTimeoutException -> "The request timed out.\nThe model may be busy, please try again."
+        is SSLException -> "Secure connection failed.\nCheck your network and try again."
+        is IOException -> "Couldn't reach the server.\nCheck your connection and try again."
+        is IllegalArgumentException -> "Invalid request: ${e.message ?: "check your prompt and settings."}"
+        else -> "Something went wrong: ${e.message ?: e.javaClass.simpleName}"
+    }
+
+    private fun describeHttpError(code: Int, body: String?): String {
+        val message = when (code) {
+            400 -> "Invalid request (400).\nCheck your prompt and options."
+            401 -> "Unauthorized (401).\nYour API key or token is missing or invalid."
+            402 -> "Payment required (402).\nPlease update your subscription or add credits."
+            403 -> "Request refused (403).\nYour prompt may have been flagged, or access is denied."
+            404 -> "Model not found (404).\nTry selecting a different AI model."
+            413 -> "Request too large (413).\nTry a smaller image or a shorter prompt."
+            422 -> "Request couldn't be processed (422).\nCheck your prompt and image."
+            429 -> "Too many requests (429).\nYou've hit the rate limit, wait a moment and try again."
+            503 -> "Model unavailable (503).\nIt may still be loading, try again in a few seconds."
+            504 -> "Server timed out (504).\nThe model took too long, please try again."
+            in 500..599 -> "Server error ($code).\nThe service is having problems, try again later."
+            else -> "Request failed ($code)."
+        }
+        val detail = extractServerMessage(body)
+        return if (detail != null) "$message\n\n$detail" else message
+    }
+
+    /** Pulls a short human-readable message out of a JSON error body, if there is one. */
+    private fun extractServerMessage(body: String?): String? {
+        if (body.isNullOrBlank()) return null
+        val text = runCatching {
+            val json = JSONObject(body)
+            json.optString("error").takeIf { it.isNotBlank() }
+                ?: json.optJSONArray("errors")?.optString(0)?.takeIf { it.isNotBlank() }
+                ?: json.optString("message").takeIf { it.isNotBlank() }
+        }.getOrNull() ?: return null
+        return if (text.length > MAX_DETAIL_LENGTH) text.take(MAX_DETAIL_LENGTH).trimEnd() + "…" else text
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
